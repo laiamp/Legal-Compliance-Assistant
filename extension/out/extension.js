@@ -25,28 +25,17 @@ var __importStar = (this && this.__importStar) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deactivate = exports.activate = void 0;
 const vscode = __importStar(require("vscode"));
-const fileIterator_1 = require("./fileIterator");
-const fileProcessor_1 = require("./fileProcessor");
+const openChatbot_1 = require("./commands/openChatbot");
 function activate(context) {
     const outputChannel = vscode.window.createOutputChannel('Legal Compliance Assistant');
     context.subscriptions.push(outputChannel);
-    const disposable = vscode.commands.registerCommand('legalComplianceAssistant.checkCompliance', async () => {
-        outputChannel.clear();
-        outputChannel.show(true);
-        outputChannel.appendLine('📁 Starting workspace file processing...\n');
-        try {
-            await (0, fileIterator_1.iterateWorkspaceFiles)({ excludePatterns: ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/out/**'],
-                extensions: ['.ts', '.js', '.py', '.java'] // can be empty for all
-            }, async (fileUri) => {
-                await (0, fileProcessor_1.processFile)(fileUri, outputChannel);
-            });
-            outputChannel.appendLine('\n✅ Finished processing workspace files.');
-        }
-        catch (err) {
-            outputChannel.appendLine(`❌ Error: ${err?.message || err}`);
-        }
-    });
-    context.subscriptions.push(disposable);
+    const commands = [
+        new openChatbot_1.OpenChatbotCommand(outputChannel),
+        // new OtherCommand(outputChannel)
+    ];
+    for (const cmd of commands) {
+        context.subscriptions.push(vscode.commands.registerCommand(cmd.id, () => cmd.execute()));
+    }
 }
 exports.activate = activate;
 function deactivate() { }

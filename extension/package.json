@@ -1,18 +1,17 @@
 {
   "name": "legal-compliance-assistant",
-  "displayName": "Legal Compliance Assistant",
   "publisher": "monkey-compliant",
   "version": "0.0.1",
   "engines": { "vscode": "^1.75.0" },
   "main": "./out/extension.js",
   "activationEvents": [
-    "onCommand:legalComplianceAssistant.checkCompliance"
+    "onCommand:legalComplianceAssistant.openChatbot"
   ],
   "contributes": {
     "commands": [
       {
-        "command": "legalComplianceAssistant.checkCompliance",
-        "title": "Check legal compliance in Workspace"
+        "command": "legalComplianceAssistant.openChatbot",
+        "title": "💬 ️Open chatbot with Legal Compliance Assistant"
       }
     ]
   },

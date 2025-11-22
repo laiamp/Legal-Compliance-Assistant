@@ -1,0 +1,29 @@
+{
+  "name": "legal-compliance-assistant",
+  "displayName": "Legal Compliance Assistant",
+  "publisher": "monkey-compliant",
+  "version": "0.0.1",
+  "engines": { "vscode": "^1.75.0" },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onCommand:legalComplianceAssistant.showFiles"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "legalComplianceAssistant.showFiles",
+        "title": "Show workspace files in Terminal"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "tsc -p ./",
+    "watch": "tsc -w -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.130",
+    "@types/vscode": "^1.106.1",
+    "typescript": "^4.9.5"
+  }
+}

@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import legal_qa, code_analysis
+import uvicorn
+from api.api import api_router
 
 app = FastAPI(title="GDPR Compliance Assistant")
 
@@ -12,5 +13,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(legal_qa.router, prefix="/api/legal")
-app.include_router(code_analysis.router, prefix="/api/code")
+app.include_router(api_router)
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "main:app"
+    )

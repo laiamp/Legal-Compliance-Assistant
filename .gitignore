@@ -8,3 +8,6 @@ venv/
 __pycache__/
 *.pyc
 demo/sintax_analysis/.env
+pyproject.toml
+.python-version
+uv.lock

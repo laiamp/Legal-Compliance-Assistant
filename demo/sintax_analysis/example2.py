@@ -1,4 +1,4 @@
-from iso_auditor import ISOCodeAnalyzer
+from backend.app.api.endpoints.iso_auditor import ISOCodeAnalyzer
 import json
 
 ecommerce_code = """

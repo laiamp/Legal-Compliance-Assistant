@@ -6,13 +6,13 @@
   "engines": { "vscode": "^1.75.0" },
   "main": "./out/extension.js",
   "activationEvents": [
-    "onCommand:legalComplianceAssistant.showFiles"
+    "onCommand:legalComplianceAssistant.checkCompliance"
   ],
   "contributes": {
     "commands": [
       {
-        "command": "legalComplianceAssistant.showFiles",
-        "title": "Show workspace files in Terminal"
+        "command": "legalComplianceAssistant.checkCompliance",
+        "title": "Check legal compliance in Workspace"
       }
     ]
   },

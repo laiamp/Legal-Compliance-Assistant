@@ -1,1 +1,10 @@
 node_modules/
+lauzhack/
+env/
+venv/
+
+.DS_Store
+
+__pycache__/
+*.pyc
+demo/sintax_analysis/.env

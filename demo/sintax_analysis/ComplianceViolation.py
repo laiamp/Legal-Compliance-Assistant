@@ -36,4 +36,4 @@ class ComplianceViolation:
         if self.start == self.end:
             return f"<Violation {self.rule_id} at Line {self.start_line}>"
         else:
-            return f"<Violation {self.rule_id} between Lines {self.start_line} and {self.end_line}>"
+            return f"<Violation {self.rule_id} between Lines{self.start_line} and {self.end_line}>"

@@ -1,10 +1,18 @@
 import * as vscode from 'vscode';
 
+interface ApiViolation {
+  error_location: { start_line: number[]; end_line: number[] };
+  code_snippet: string;
+  diagnostics: { rule_id: string; compliance_iso: string; compliance_policy: string };
+  suggested_fix: string;
+}
+
 interface ComplianceViolation {
   startLine: number;
   endLine: number;
   code: string;
   message: string;
+  fix: string;
 }
 
 interface ActiveViolation {
@@ -13,63 +21,26 @@ interface ActiveViolation {
   rangeDecoration: vscode.TextEditorDecorationType;
 }
 
-interface ApiResponse {
-  violations: ComplianceViolation[];
-}
-
-// Fake API call - replace with real endpoint
-async function fetchComplianceErrors(fileContent: string, filePath: string): Promise<ComplianceViolation[]> {
-  // Simulate network delay
-  await new Promise((resolve) => setTimeout(resolve, 800));
-
-  // Fake response based on file content
-  const lines = fileContent.split('\n');
-  const lineCount = lines.length;
-
-  if (lineCount < 3) return [];
-
-  const possibleErrors = [
-    { code: 'ISO-27001-A.9.4', message: 'Access control violation: Potential hardcoded credentials detected in this block.' },
-    { code: 'GDPR-Art.32', message: 'Data protection issue: Personal data handling without proper encryption context.' },
-    { code: 'SOC2-CC6.1', message: 'Logical access control: Insufficient input validation in this code section.' },
-    { code: 'PCI-DSS-3.4', message: 'Cardholder data exposure: Sensitive data may be rendered unprotected.' },
-    { code: 'HIPAA-164.312', message: 'PHI transmission: This section lacks audit logging for data access.' },
-    { code: 'ISO-27001-A.12.6', message: 'Technical vulnerability: Deprecated API usage detected in this range.' },
-    { code: 'NIST-SC-8', message: 'Transmission confidentiality: Unencrypted data transfer pattern identified.' },
-    { code: 'SOX-302', message: 'Financial data integrity: Missing validation controls for monetary calculations.' },
-  ];
-
-  const violations: ComplianceViolation[] = [];
-  const usedRanges: [number, number][] = [];
-  const count = Math.floor(Math.random() * 3) + 1;
-
-  for (let i = 0; i < count; i++) {
-    let startLine = 0, endLine = 0, attempts = 0;
-
-    do {
-      startLine = Math.floor(Math.random() * (lineCount - 2));
-      endLine = startLine + Math.floor(Math.random() * Math.min(8, lineCount - startLine - 1)) + 1;
-      attempts++;
-    } while (usedRanges.some(([s, e]) => startLine <= e && endLine >= s) && attempts < 20);
-
-    if (attempts >= 20) continue;
-
-    usedRanges.push([startLine, endLine]);
-    const err = possibleErrors[Math.floor(Math.random() * possibleErrors.length)];
-    violations.push({ startLine, endLine, ...err });
-  }
-
-  return violations.sort((a, b) => a.startLine - b.startLine);
-
-  /* Real implementation would be:
-  const response = await fetch('https://api.compliance-checker.com/analyze', {
+async function fetchComplianceErrors(fileContent: string): Promise<ComplianceViolation[]> {
+  const response = await fetch('http://localhost:8000/analyze_code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: fileContent, filePath }),
+    body: JSON.stringify({ code: fileContent }),
   });
-  const data: ApiResponse = await response.json();
-  return data.violations;
-  */
+
+  if (!response.ok) {
+    throw new Error(`API returned ${response.status}`);
+  }
+
+  const data = (await response.json()) as ApiViolation[];
+
+  return data.map((v) => ({
+    startLine: v.error_location.start_line[0] - 1, // Convert to 0-indexed
+    endLine: v.error_location.end_line[0] - 1,
+    code: v.diagnostics.rule_id,
+    message: `${v.diagnostics.compliance_iso}\n${v.diagnostics.compliance_policy}`,
+    fix: v.suggested_fix,
+  }));
 }
 
 export class CheckComplianceCommand {
@@ -99,12 +70,11 @@ export class CheckComplianceCommand {
     this.outputChannel.appendLine(`📄 Processing: ${doc.uri.fsPath}`);
     this.outputChannel.show(true);
 
-    // Fetch violations from API
     this.outputChannel.appendLine('🔄 Fetching compliance analysis...');
 
     let violations: ComplianceViolation[];
     try {
-      violations = await fetchComplianceErrors(doc.getText(), doc.uri.fsPath);
+      violations = await fetchComplianceErrors(doc.getText());
     } catch (err) {
       this.outputChannel.appendLine(`❌ API error: ${err}`);
       vscode.window.showErrorMessage('Failed to fetch compliance analysis.');
@@ -122,11 +92,12 @@ export class CheckComplianceCommand {
 
     for (const v of violations) {
       this.outputChannel.appendLine(`   ❌ [${v.code}] Lines ${v.startLine + 1}–${v.endLine + 1}`);
-      this.outputChannel.appendLine(`      ${v.message}\n`);
+      this.outputChannel.appendLine(`      ${v.message.replace(/\n/g, '\n      ')}`);
+      this.outputChannel.appendLine(`      Fix: ${v.fix}\n`);
 
       const range = new vscode.Range(v.startLine, 0, v.endLine, doc.lineAt(v.endLine).text.length);
-      const diag = new vscode.Diagnostic(range, `[${v.code}] ${v.message}`, vscode.DiagnosticSeverity.Error);
-      diag.source = 'Legal Compliance Assistant';
+      const diag = new vscode.Diagnostic(range, `[${v.code}] ${v.message.replace(/\n/g, ' | ')} — Fix: ${v.fix}`, vscode.DiagnosticSeverity.Error);
+      diag.source = 'Legal Compliance';
       diagnostics.push(diag);
 
       const headerDecoration = vscode.window.createTextEditorDecorationType({
@@ -179,7 +150,7 @@ export class CheckComplianceCommand {
       const endLine = Math.min(v.endLine, doc.lineCount - 1);
       const diag = new vscode.Diagnostic(
         new vscode.Range(v.startLine, 0, endLine, doc.lineAt(endLine).text.length),
-        `[${v.code}] ${v.message}`,
+        `[${v.code}] ${v.message.replace(/\n/g, ' | ')} — Fix: ${v.fix}`,
         vscode.DiagnosticSeverity.Error
       );
       diag.source = 'Legal Compliance';

@@ -1,23 +1,21 @@
 from fastapi import APIRouter
-from .endpoints.iso_auditor import analyze_code
-from .endpoints import iso_auditor
+from .endpoints import analyze_code, ingest
 
 api_router = APIRouter()
 
-# Root endpoint
 @api_router.get("/")
 async def root():
     """Root endpoint that provides API information."""
 
     api_info = {
-        "message": "Welcome to Synopsis API",
-        "service": 'Legal',
+        "message": "Welcome to Legal Compliance Assistant API",
         "endpoints": {
-            "iso_auditor": "/analyze_code/",
+            "analyze_code": "/analyze_code/",
+            "ingest": "/ingest/",
         },
     }
 
     return api_info
 
-# Include all endpoint routers
-api_router.include_router(iso_auditor.router, prefix="/analyze_code", tags=["analyze_code"], include_in_schema=True)
+api_router.include_router(analyze_code.router, prefix="/analyze_code", tags=["analyze_code"], include_in_schema=True)
+api_router.include_router(ingest.router, prefix="/ingest", tags=["ingest"], include_in_schema=True)

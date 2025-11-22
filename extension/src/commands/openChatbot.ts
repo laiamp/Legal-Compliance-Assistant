@@ -1,13 +1,15 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 
 // ========================================
 // CONFIGURATION
 // ========================================
 const config = {
-  // Google Gemini API (FREE TIER)
-  // Get your API key at: https://aistudio.google.com/apikey
   geminiApiKey: "AIzaSyB3LKkwfKjkZnLSAb970SpaG1QfwDVyMVU",
   geminiModel: "gemini-2.5-flash",
+  // Document files to load (in same directory as this file)
+  documentFiles: ["iso.txt"],
 };
 
 interface GeminiResponse {
@@ -19,9 +21,15 @@ interface GeminiResponse {
   error?: { message: string };
 }
 
+interface LoadedDocument {
+  name: string;
+  content: string;
+}
+
 export class OpenChatbotCommand {
   id = 'legalComplianceAssistant.openChatbot';
   private conversationHistory: Array<{role: string; parts: Array<{text?: string; inlineData?: {mimeType: string; data: string}}>}> = [];
+  private loadedDocuments: LoadedDocument[] = [];
 
   constructor(private outputChannel: vscode.OutputChannel) {}
 
@@ -35,14 +43,15 @@ export class OpenChatbotCommand {
 
     panel.webview.html = this.getHtmlForWebview();
 
-    // Initialize conversation with system context
+    // Initialize conversation and load documents
     this.conversationHistory = [];
+    this.loadDocuments();
 
     // Send intro message after webview is ready
     setTimeout(() => {
       panel.webview.postMessage({ 
         command: 'botIntro', 
-        text: "Hello! I'm your Legal Expert Assistant. I specialize in answering law-related questions and can help you understand legal documents, contracts, regulations, and more.\n\nYou can:\n• Ask me any legal questions\n• Upload documents (PDFs, images) for analysis\n• Get explanations of legal terms and concepts\n\nHow can I assist you today?" 
+        text: `Hello! I'm your Legal Expert Assistant. I specialize in answering law-related questions and can help you understand legal documents, contracts, regulations, and more.\n\nYou can:\n• Ask me any legal questions\n• Upload documents (PDFs, images) for analysis\n• Get explanations of legal terms and concepts\n\nHow can I assist you today?`
       });
     }, 100);
 
@@ -57,6 +66,53 @@ export class OpenChatbotCommand {
     );
   }
 
+  private loadDocuments() {
+    this.loadedDocuments = [];
+    
+    // Get the directory where this file is located
+    const extensionDir = __dirname;
+    
+    // Load each document file from config
+    for (const fileName of config.documentFiles) {
+      const filePath = path.join(extensionDir, fileName);
+      
+      try {
+        if (fs.existsSync(filePath)) {
+          const content = fs.readFileSync(filePath, 'utf-8');
+          this.loadedDocuments.push({
+            name: fileName,
+            content: content
+          });
+          this.outputChannel.appendLine(`Loaded document: ${fileName} (${content.length} chars)`);
+        } else {
+          this.outputChannel.appendLine(`Document not found: ${filePath}`);
+        }
+      } catch (e) {
+        this.outputChannel.appendLine(`Failed to read ${fileName}: ${e}`);
+      }
+    }
+    
+    this.outputChannel.appendLine(`Total documents loaded: ${this.loadedDocuments.length}`);
+  }
+
+  private buildDocumentsContext(): string {
+    if (this.loadedDocuments.length === 0) {
+      return '';
+    }
+
+    let context = '\n\n=== REFERENCE DOCUMENTS ===\n';
+    context += 'The following documents have been provided for reference. Use them to answer user questions when relevant:\n\n';
+    
+    for (const doc of this.loadedDocuments) {
+      context += `--- Document: ${doc.name} ---\n`;
+      context += doc.content;
+      context += '\n--- End of Document ---\n\n';
+    }
+    
+    context += '=== END OF REFERENCE DOCUMENTS ===\n';
+    return context;
+  }
+
   private async handleUserMessage(webview: vscode.Webview, userMessage: string, file?: {data: string; mimeType: string; name: string}) {
     try {
       await this.handleGeminiMessage(webview, userMessage, file);
@@ -69,10 +125,8 @@ export class OpenChatbotCommand {
 
   private async handleGeminiMessage(webview: vscode.Webview, userMessage: string, file?: {data: string; mimeType: string; name: string}) {
     try {
-      // Build message parts
       const parts: Array<{text?: string; inlineData?: {mimeType: string; data: string}}> = [];
       
-      // Add file if present
       if (file) {
         parts.push({
           inlineData: {
@@ -82,8 +136,10 @@ export class OpenChatbotCommand {
         });
       }
       
-      // Add system context to the user message for legal expertise
-      const systemContext = "You are an expert legal assistant. Provide accurate, helpful legal information while noting that you cannot provide actual legal advice and users should consult a licensed attorney for specific legal matters. Be thorough but clear in your explanations.";
+      // Build system context with documents
+      const systemContext = `You are an expert legal assistant. Provide accurate, helpful legal information while noting that you cannot provide actual legal advice and users should consult a licensed attorney for specific legal matters. Be thorough but clear in your explanations.
+
+When answering questions, prioritize information from the provided reference documents when relevant. If the answer can be found in the documents, cite which document contains the information.${this.buildDocumentsContext()}`;
       
       const enhancedMessage = this.conversationHistory.length === 0 
         ? `${systemContext}\n\nUser question: ${userMessage}`
@@ -91,10 +147,8 @@ export class OpenChatbotCommand {
       
       parts.push({ text: enhancedMessage });
 
-      // Add to conversation history
       this.conversationHistory.push({ role: "user", parts });
 
-      // Call Gemini API
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent?key=${config.geminiApiKey}`,
         {
@@ -123,7 +177,6 @@ export class OpenChatbotCommand {
 
       const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "I apologize, but I couldn't generate a response. Please try again.";
       
-      // Add assistant response to history
       this.conversationHistory.push({ role: "model", parts: [{ text: reply }] });
 
       webview.postMessage({ command: 'botMessageFinal', text: reply });

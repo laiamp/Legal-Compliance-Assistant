@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
 interface ApiViolation {
-  error_location: { start_line: number[]; end_line: number[] };
+  error_location: { start_line: number; end_line: number };
   code_snippet: string;
   diagnostics: { rule_id: string; compliance_iso: string; compliance_policy: string };
   suggested_fix: string;
@@ -33,10 +33,11 @@ async function fetchComplianceErrors(fileContent: string): Promise<ComplianceVio
   }
 
   const data = (await response.json()) as ApiViolation[];
+  
 
   return data.map((v) => ({
-    startLine: v.error_location.start_line[0] - 1, // Convert to 0-indexed
-    endLine: v.error_location.end_line[0] - 1,
+    startLine: v.error_location.start_line - 1,
+    endLine: v.error_location.end_line - 1,
     code: v.diagnostics.rule_id,
     message: `${v.diagnostics.compliance_iso}\n${v.diagnostics.compliance_policy}`,
     fix: v.suggested_fix,

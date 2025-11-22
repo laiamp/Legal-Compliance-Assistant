@@ -132,9 +132,8 @@ class CheckComplianceCommand {
                 isWholeLine: true,
             });
             const lineLen = doc.lineAt(v.startLine).text.length;
-            const hoverMsg = new vscode.MarkdownString(`**⚠️ ${v.code}**\n\n${v.message}\n\n_Lines ${v.startLine + 1}–${v.endLine + 1}_`);
-            editor.setDecorations(headerDecoration, [{ range: new vscode.Range(v.startLine, lineLen, v.startLine, lineLen), hoverMessage: hoverMsg }]);
-            editor.setDecorations(rangeDecoration, [{ range, hoverMessage: hoverMsg }]);
+            editor.setDecorations(headerDecoration, [{ range: new vscode.Range(v.startLine, lineLen, v.startLine, lineLen) }]);
+            editor.setDecorations(rangeDecoration, [{ range }]);
             this.activeViolations.push({ violation: v, headerDecoration, rangeDecoration });
         }
         this.diagCollection.set(doc.uri, diagnostics);

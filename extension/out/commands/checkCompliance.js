@@ -117,7 +117,7 @@ class CheckComplianceCommand {
             this.outputChannel.appendLine(`      ${v.message}\n`);
             const range = new vscode.Range(v.startLine, 0, v.endLine, doc.lineAt(v.endLine).text.length);
             const diag = new vscode.Diagnostic(range, `[${v.code}] ${v.message}`, vscode.DiagnosticSeverity.Error);
-            diag.source = 'Legal Compliance';
+            diag.source = 'Legal Compliance Assistant';
             diagnostics.push(diag);
             const headerDecoration = vscode.window.createTextEditorDecorationType({
                 after: { contentText: `  ⚠️ ${v.code}`, color: '#ff6b6b', fontWeight: 'bold', margin: '0 0 0 1rem' },

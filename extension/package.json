@@ -6,18 +6,22 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onCommand:legalComplianceAssistant.openChatbot",
-    "onCommand:legalComplianceAssistant.checkCompliance"
-
+    "onCommand:legalComplianceAssistant.checkCompliance",
+    "onCommand:legalComplianceAssistant.updateLegalDocs"
   ],
   "contributes": {
     "commands": [
       {
         "command": "legalComplianceAssistant.openChatbot",
-        "title": "💬 ️Open chatbot with Legal Compliance Assistant"
+        "title": "💬 ️Open Chatbot with Legal Compliance Assistant"
       },
       {
         "command": "legalComplianceAssistant.checkCompliance",
         "title": "👨‍⚖ Check Legal Compliance"
+      },
+      {
+        "command": "legalComplianceAssistant.updateLegalDocs",
+        "title": "📄 Update Legal Documents"
       }
     ]
   },

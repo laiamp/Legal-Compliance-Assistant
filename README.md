@@ -17,5 +17,3 @@ Press `CTL + Shift + P ` and enter the extension command defined at `package.jso
 
 ### How to contribute?
 Add the logic inside the `extension/src/` directory. Make sure to change the `package.json` accordingly.
-
-## Backend

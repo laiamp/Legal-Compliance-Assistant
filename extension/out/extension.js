@@ -27,12 +27,14 @@ exports.deactivate = exports.activate = void 0;
 const vscode = __importStar(require("vscode"));
 const openChatbot_1 = require("./commands/openChatbot");
 const checkCompliance_1 = require("./commands/checkCompliance");
+const updateLegalDocs_1 = require("./commands/updateLegalDocs");
 function activate(context) {
     const outputChannel = vscode.window.createOutputChannel('Legal Compliance Assistant');
     context.subscriptions.push(outputChannel);
     const commands = [
         new openChatbot_1.OpenChatbotCommand(outputChannel),
-        new checkCompliance_1.CheckComplianceCommand(outputChannel)
+        new checkCompliance_1.CheckComplianceCommand(outputChannel),
+        new updateLegalDocs_1.UpdateLegalDocsCommand(outputChannel)
     ];
     for (const cmd of commands) {
         context.subscriptions.push(vscode.commands.registerCommand(cmd.id, () => cmd.execute()));

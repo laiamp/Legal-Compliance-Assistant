@@ -3,6 +3,7 @@ import requests
 from typing import List, Dict
 from dotenv import load_dotenv
 from fastapi import APIRouter
+from pydantic import BaseModel
 import uvicorn
 import os
 load_dotenv()
@@ -13,6 +14,9 @@ endpoint = "https://api.together.xyz/v1/chat/completions"
 model = "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo"
 
 import json
+
+class CodeRequest(BaseModel):
+    code: str
 
 class ComplianceViolation:
     """
@@ -55,18 +59,30 @@ class ComplianceViolation:
 
 router = APIRouter()
 
-@router.post("/")
-def analyze_code(code_string: str) -> List[Dict]:
+@router.post("")
+def analyze_code(request: CodeRequest) -> List[Dict]:
     """
     Sends the code to Together AI and returns the list of JSON dicts 
     ready for your VS Code Extension API.
     """
+
+    # Dummy return - single violation from line 1-5
+    dummy_violation = ComplianceViolation(
+        start_line=1,
+        end_line=5,
+        code_snippet="import json\nimport requests\nfrom typing import List, Dict\nfrom dotenv import load_dotenv\nfrom fastapi import APIRouter",
+        rule_id="ISO-27001-A.9.4.1",
+        iso_ref="ISO 27001:2022 - A.9.4.1 Information access restriction",
+        policy_ref="Company Policy Section 3.2 - Secure Configuration",
+        fix="Remove hardcoded credentials and use environment variables or secret management"
+    )
+    return [dummy_violation.to_dict()] 
     
     # we have a dictionary with differents prompts 
     system_prompt = "" # TODO 
 
     numbered_code = ""
-    for idx, line in enumerate(code_string.split('\n')):
+    for idx, line in enumerate(request.code.split('\n')):
         numbered_code += f"{idx + 1} | {line}\n"
 
     payload = {

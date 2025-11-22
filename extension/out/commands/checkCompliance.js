@@ -36,8 +36,8 @@ async function fetchComplianceErrors(fileContent) {
     }
     const data = (await response.json());
     return data.map((v) => ({
-        startLine: v.error_location.start_line[0] - 1,
-        endLine: v.error_location.end_line[0] - 1,
+        startLine: v.error_location.start_line - 1,
+        endLine: v.error_location.end_line - 1,
         code: v.diagnostics.rule_id,
         message: `${v.diagnostics.compliance_iso}\n${v.diagnostics.compliance_policy}`,
         fix: v.suggested_fix,

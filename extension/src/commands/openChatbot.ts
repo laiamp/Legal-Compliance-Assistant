@@ -1,79 +1,341 @@
 import * as vscode from 'vscode';
 
+// ========================================
+// CONFIGURATION
+// ========================================
+const config = {
+  // Google Gemini API (FREE TIER)
+  // Get your API key at: https://aistudio.google.com/apikey
+  geminiApiKey: "AIzaSyB3LKkwfKjkZnLSAb970SpaG1QfwDVyMVU",
+  geminiModel: "gemini-2.5-flash",
+};
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content: {
+      parts: Array<{ text?: string }>;
+    };
+  }>;
+  error?: { message: string };
+}
+
 export class OpenChatbotCommand {
   id = 'legalComplianceAssistant.openChatbot';
+  private conversationHistory: Array<{role: string; parts: Array<{text?: string; inlineData?: {mimeType: string; data: string}}>}> = [];
 
-  // Accept the OutputChannel the extension creates so callers can pass it in.
-  // The previous type was `ExtensionContext` which caused a type mismatch when
-  // an OutputChannel was passed from `extension.ts`.
   constructor(private outputChannel: vscode.OutputChannel) {}
 
   execute() {
-    // Create a new Webview panel
     const panel = vscode.window.createWebviewPanel(
-      'chatbot', // internal view type
-      'Legal Chatbot', // title of the tab
-      vscode.ViewColumn.One, // where to show the panel
-      {
-        enableScripts: true, // allow JS in the Webview
-        retainContextWhenHidden: true // keep state when tab is hidden
-      }
+      'chatbot',
+      'Law Expert Assistant',
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { enableScripts: true, retainContextWhenHidden: true }
     );
 
-  // Set HTML content (pass the Webview, not the WebviewPanel)
-  panel.webview.html = this.getHtmlForWebview(panel.webview);
+    panel.webview.html = this.getHtmlForWebview();
+
+    // Initialize conversation with system context
+    this.conversationHistory = [];
+
+    // Send intro message after webview is ready
+    setTimeout(() => {
+      panel.webview.postMessage({ 
+        command: 'botIntro', 
+        text: "Hello! I'm your Legal Expert Assistant. I specialize in answering law-related questions and can help you understand legal documents, contracts, regulations, and more.\n\nYou can:\n• Ask me any legal questions\n• Upload documents (PDFs, images) for analysis\n• Get explanations of legal terms and concepts\n\nHow can I assist you today?" 
+      });
+    }, 100);
+
+    panel.webview.onDidReceiveMessage(
+      async (message) => {
+        if (message.command === 'sendMessage') {
+          await this.handleUserMessage(panel.webview, message.text, message.file);
+        }
+      },
+      undefined,
+      []
+    );
   }
 
-  private getHtmlForWebview(panel: vscode.Webview) {
-    // You can include scripts, styles, and basic HTML here
-    return /* html */ `
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Legal Chatbot</title>
-        <style>
-          body { font-family: sans-serif; padding: 1rem; }
-          h1 { color: #007acc; }
-          #chat { border: 1px solid #ccc; padding: 1rem; height: 300px; overflow-y: auto; }
-          input[type="text"] { width: 80%; padding: 0.5rem; }
-          button { padding: 0.5rem; }
-        </style>
-      </head>
-      <body>
-        <h1>Legal Chatbot</h1>
-        <div id="chat"></div>
-        <input type="text" id="userInput" placeholder="Type a message..." />
-        <button id="sendBtn">Send</button>
+  private async handleUserMessage(webview: vscode.Webview, userMessage: string, file?: {data: string; mimeType: string; name: string}) {
+    try {
+      await this.handleGeminiMessage(webview, userMessage, file);
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+      webview.postMessage({ command: 'error', text: `Error: ${errorMsg}` });
+      this.outputChannel.appendLine(`Error: ${errorMsg}`);
+    }
+  }
 
-        <script>
-          const chat = document.getElementById('chat');
-          const input = document.getElementById('userInput');
-          const btn = document.getElementById('sendBtn');
+  private async handleGeminiMessage(webview: vscode.Webview, userMessage: string, file?: {data: string; mimeType: string; name: string}) {
+    try {
+      // Build message parts
+      const parts: Array<{text?: string; inlineData?: {mimeType: string; data: string}}> = [];
+      
+      // Add file if present
+      if (file) {
+        parts.push({
+          inlineData: {
+            mimeType: file.mimeType,
+            data: file.data
+          }
+        });
+      }
+      
+      // Add system context to the user message for legal expertise
+      const systemContext = "You are an expert legal assistant. Provide accurate, helpful legal information while noting that you cannot provide actual legal advice and users should consult a licensed attorney for specific legal matters. Be thorough but clear in your explanations.";
+      
+      const enhancedMessage = this.conversationHistory.length === 0 
+        ? `${systemContext}\n\nUser question: ${userMessage}`
+        : userMessage;
+      
+      parts.push({ text: enhancedMessage });
 
-          btn.addEventListener('click', () => {
-            const msg = input.value.trim();
-            if (!msg) return;
-            const msgElem = document.createElement('div');
-            msgElem.textContent = 'You: ' + msg;
-            chat.appendChild(msgElem);
-            input.value = '';
+      // Add to conversation history
+      this.conversationHistory.push({ role: "user", parts });
 
-            // Example bot response (placeholder)
-            const botElem = document.createElement('div');
-            botElem.textContent = 'Bot: [This is a placeholder reply]';
-            chat.appendChild(botElem);
+      // Call Gemini API
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent?key=${config.geminiApiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: this.conversationHistory,
+            generationConfig: {
+              temperature: 0.7,
+              maxOutputTokens: 2048,
+            }
+          })
+        }
+      );
 
-            chat.scrollTop = chat.scrollHeight;
-          });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`API error: ${response.status} - ${errText}`);
+      }
 
-          input.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') btn.click();
-          });
-        </script>
-      </body>
-      </html>
-    `;
+      const data = await response.json() as GeminiResponse;
+
+      if (data.error) {
+        throw new Error(data.error.message);
+      }
+
+      const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "I apologize, but I couldn't generate a response. Please try again.";
+      
+      // Add assistant response to history
+      this.conversationHistory.push({ role: "model", parts: [{ text: reply }] });
+
+      webview.postMessage({ command: 'botMessageFinal', text: reply });
+      webview.postMessage({ command: 'streamComplete' });
+
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+      webview.postMessage({ command: 'error', text: `Error: ${errorMsg}` });
+      this.outputChannel.appendLine(`Error: ${errorMsg}`);
+    }
+  }
+
+  private getHtmlForWebview() {
+    return /* html */ `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Law Expert Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1e1e1e; color: #d4d4d4; height: 100vh; display: flex; flex-direction: column; }
+    .header { padding: 16px; background: #252526; border-bottom: 1px solid #3c3c3c; display: flex; align-items: center; gap: 12px; }
+    .header-icon { font-size: 24px; }
+    .header-text h1 { font-size: 16px; font-weight: 600; color: #fff; margin-bottom: 2px; }
+    .header-text p { font-size: 11px; color: #888; }
+    .chat-container { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .message { max-width: 85%; padding: 12px 16px; border-radius: 12px; font-size: 13px; line-height: 1.6; word-wrap: break-word; white-space: pre-wrap; }
+    .message.user { background: #0e639c; color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+    .message.bot { background: #2d2d30; color: #d4d4d4; align-self: flex-start; border-bottom-left-radius: 4px; }
+    .message.error { background: #5a1d1d; color: #f48771; }
+    .message .file-badge { display: inline-block; background: rgba(255,255,255,0.15); padding: 2px 8px; border-radius: 4px; font-size: 11px; margin-bottom: 6px; }
+    .input-area { padding: 12px 16px; background: #252526; border-top: 1px solid #3c3c3c; }
+    .file-preview { display: none; align-items: center; gap: 8px; padding: 8px; background: #3c3c3c; border-radius: 6px; margin-bottom: 8px; font-size: 12px; }
+    .file-preview.active { display: flex; }
+    .file-preview img { max-height: 60px; max-width: 100px; border-radius: 4px; object-fit: cover; }
+    .file-preview .file-info { flex: 1; overflow: hidden; }
+    .file-preview .file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-preview .remove-file { background: #5a1d1d; border: none; color: #fff; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+    .file-preview .remove-file:hover { background: #7a2d2d; }
+    .input-row { display: flex; gap: 8px; align-items: flex-end; }
+    .input-row textarea { flex: 1; padding: 10px 12px; background: #3c3c3c; border: 1px solid #555; color: #d4d4d4; border-radius: 6px; font-size: 13px; resize: none; min-height: 40px; max-height: 120px; font-family: inherit; }
+    .input-row textarea:focus { outline: none; border-color: #0e639c; }
+    .input-row textarea::placeholder { color: #888; }
+    .btn { padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; transition: background 0.2s; }
+    .btn-primary { background: #0e639c; color: #fff; }
+    .btn-primary:hover { background: #1177bb; }
+    .btn-primary:disabled { background: #555; cursor: not-allowed; }
+    .btn-upload { background: #3c3c3c; color: #d4d4d4; padding: 10px 12px; }
+    .btn-upload:hover { background: #4a4a4a; }
+    #fileInput { display: none; }
+    .typing { display: none; padding: 12px 16px; background: #2d2d30; border-radius: 12px; align-self: flex-start; border-bottom-left-radius: 4px; }
+    .typing.active { display: block; }
+    .typing span { display: inline-block; width: 8px; height: 8px; background: #888; border-radius: 50%; margin: 0 2px; animation: bounce 1.4s infinite ease-in-out both; }
+    .typing span:nth-child(1) { animation-delay: -0.32s; }
+    .typing span:nth-child(2) { animation-delay: -0.16s; }
+    @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-icon">⚖️</div>
+    <div class="header-text">
+      <h1>Legal Expert Assistant</h1>
+      <p>Ask questions or upload legal documents</p>
+    </div>
+  </div>
+
+  <div class="chat-container" id="chatContainer">
+    <div class="typing" id="typing"><span></span><span></span><span></span></div>
+  </div>
+
+  <div class="input-area">
+    <div class="file-preview" id="filePreview">
+      <img id="fileThumb" src="" alt="Preview">
+      <div class="file-info">
+        <div class="file-name" id="fileName"></div>
+        <div id="fileSize" style="color: #888; font-size: 11px;"></div>
+      </div>
+      <button class="remove-file" id="removeFile">✕ Remove</button>
+    </div>
+    <div class="input-row">
+      <input type="file" id="fileInput" accept="image/*,.pdf,.doc,.docx,.txt">
+      <button class="btn btn-upload" id="uploadBtn" title="Upload document or image">📎</button>
+      <textarea id="messageInput" placeholder="Ask a legal question or upload a document..." rows="1"></textarea>
+      <button class="btn btn-primary" id="sendBtn">Send</button>
+    </div>
+  </div>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+    const chatContainer = document.getElementById('chatContainer');
+    const messageInput = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const typing = document.getElementById('typing');
+    const fileInput = document.getElementById('fileInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const filePreview = document.getElementById('filePreview');
+    const fileThumb = document.getElementById('fileThumb');
+    const fileName = document.getElementById('fileName');
+    const fileSize = document.getElementById('fileSize');
+    const removeFile = document.getElementById('removeFile');
+
+    let selectedFile = null;
+
+    uploadBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      
+      if (file.size > 7 * 1024 * 1024) {
+        addMessage('File too large. Maximum size is 7MB.', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result.split(',')[1];
+        selectedFile = { data: base64, mimeType: file.type || 'application/octet-stream', name: file.name };
+        
+        fileName.textContent = file.name;
+        fileSize.textContent = (file.size / 1024).toFixed(1) + ' KB';
+        
+        if (file.type.startsWith('image/')) {
+          fileThumb.src = reader.result;
+          fileThumb.style.display = 'block';
+        } else {
+          fileThumb.src = '';
+          fileThumb.style.display = 'none';
+        }
+        
+        filePreview.classList.add('active');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    removeFile.addEventListener('click', () => {
+      selectedFile = null;
+      fileInput.value = '';
+      filePreview.classList.remove('active');
+    });
+
+    messageInput.addEventListener('input', () => {
+      messageInput.style.height = 'auto';
+      messageInput.style.height = Math.min(messageInput.scrollHeight, 120) + 'px';
+    });
+
+    messageInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    sendBtn.addEventListener('click', sendMessage);
+
+    function sendMessage() {
+      const text = messageInput.value.trim();
+      if (!text && !selectedFile) return;
+
+      let displayText = text;
+      if (selectedFile) {
+        displayText = '<div class="file-badge">📎 ' + selectedFile.name + '</div>' + (text || 'Please analyze this document');
+      }
+      addMessage(displayText, 'user', true);
+
+      vscode.postMessage({ command: 'sendMessage', text: text || 'Please analyze this document and provide a summary of its key legal points.', file: selectedFile });
+      
+      messageInput.value = '';
+      messageInput.style.height = 'auto';
+      selectedFile = null;
+      fileInput.value = '';
+      filePreview.classList.remove('active');
+      typing.classList.add('active');
+      sendBtn.disabled = true;
+    }
+
+    function addMessage(text, type, isHtml = false) {
+      const msg = document.createElement('div');
+      msg.className = 'message ' + type;
+      if (isHtml) {
+        msg.innerHTML = text;
+      } else {
+        msg.textContent = text;
+      }
+      chatContainer.insertBefore(msg, typing);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      switch (msg.command) {
+        case 'botIntro':
+          addMessage(msg.text, 'bot');
+          break;
+        case 'botMessageFinal':
+          addMessage(msg.text, 'bot');
+          break;
+        case 'streamComplete':
+          typing.classList.remove('active');
+          sendBtn.disabled = false;
+          break;
+        case 'error':
+          addMessage(msg.text, 'error');
+          typing.classList.remove('active');
+          sendBtn.disabled = false;
+          break;
+      }
+    });
+  </script>
+</body>
+</html>`;
   }
 }

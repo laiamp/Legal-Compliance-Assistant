@@ -13,16 +13,64 @@ interface ActiveViolation {
   rangeDecoration: vscode.TextEditorDecorationType;
 }
 
-const COMPLIANCE_ERRORS = [
-  { code: 'ISO-27001-A.9.4', message: 'Access control violation: Potential hardcoded credentials detected in this block.' },
-  { code: 'GDPR-Art.32', message: 'Data protection issue: Personal data handling without proper encryption context.' },
-  { code: 'SOC2-CC6.1', message: 'Logical access control: Insufficient input validation in this code section.' },
-  { code: 'PCI-DSS-3.4', message: 'Cardholder data exposure: Sensitive data may be rendered unprotected.' },
-  { code: 'HIPAA-164.312', message: 'PHI transmission: This section lacks audit logging for data access.' },
-  { code: 'ISO-27001-A.12.6', message: 'Technical vulnerability: Deprecated API usage detected in this range.' },
-  { code: 'NIST-SC-8', message: 'Transmission confidentiality: Unencrypted data transfer pattern identified.' },
-  { code: 'SOX-302', message: 'Financial data integrity: Missing validation controls for monetary calculations.' },
-];
+interface ApiResponse {
+  violations: ComplianceViolation[];
+}
+
+// Fake API call - replace with real endpoint
+async function fetchComplianceErrors(fileContent: string, filePath: string): Promise<ComplianceViolation[]> {
+  // Simulate network delay
+  await new Promise((resolve) => setTimeout(resolve, 800));
+
+  // Fake response based on file content
+  const lines = fileContent.split('\n');
+  const lineCount = lines.length;
+
+  if (lineCount < 3) return [];
+
+  const possibleErrors = [
+    { code: 'ISO-27001-A.9.4', message: 'Access control violation: Potential hardcoded credentials detected in this block.' },
+    { code: 'GDPR-Art.32', message: 'Data protection issue: Personal data handling without proper encryption context.' },
+    { code: 'SOC2-CC6.1', message: 'Logical access control: Insufficient input validation in this code section.' },
+    { code: 'PCI-DSS-3.4', message: 'Cardholder data exposure: Sensitive data may be rendered unprotected.' },
+    { code: 'HIPAA-164.312', message: 'PHI transmission: This section lacks audit logging for data access.' },
+    { code: 'ISO-27001-A.12.6', message: 'Technical vulnerability: Deprecated API usage detected in this range.' },
+    { code: 'NIST-SC-8', message: 'Transmission confidentiality: Unencrypted data transfer pattern identified.' },
+    { code: 'SOX-302', message: 'Financial data integrity: Missing validation controls for monetary calculations.' },
+  ];
+
+  const violations: ComplianceViolation[] = [];
+  const usedRanges: [number, number][] = [];
+  const count = Math.floor(Math.random() * 3) + 1;
+
+  for (let i = 0; i < count; i++) {
+    let startLine = 0, endLine = 0, attempts = 0;
+
+    do {
+      startLine = Math.floor(Math.random() * (lineCount - 2));
+      endLine = startLine + Math.floor(Math.random() * Math.min(8, lineCount - startLine - 1)) + 1;
+      attempts++;
+    } while (usedRanges.some(([s, e]) => startLine <= e && endLine >= s) && attempts < 20);
+
+    if (attempts >= 20) continue;
+
+    usedRanges.push([startLine, endLine]);
+    const err = possibleErrors[Math.floor(Math.random() * possibleErrors.length)];
+    violations.push({ startLine, endLine, ...err });
+  }
+
+  return violations.sort((a, b) => a.startLine - b.startLine);
+
+  /* Real implementation would be:
+  const response = await fetch('https://api.compliance-checker.com/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: fileContent, filePath }),
+  });
+  const data: ApiResponse = await response.json();
+  return data.violations;
+  */
+}
 
 export class CheckComplianceCommand {
   id = 'legalComplianceAssistant.checkCompliance';
@@ -32,7 +80,7 @@ export class CheckComplianceCommand {
 
   constructor(private outputChannel: vscode.OutputChannel) {}
 
-  execute() {
+  async execute() {
     if (!vscode.workspace.workspaceFolders?.length) {
       vscode.window.showWarningMessage('Open a folder or workspace to run Check Compliance.');
       return;
@@ -45,23 +93,31 @@ export class CheckComplianceCommand {
     }
 
     const doc = editor.document;
-    const lineCount = doc.lineCount;
-
     this.clearAll();
 
     this.outputChannel.appendLine('─'.repeat(60));
     this.outputChannel.appendLine(`📄 Processing: ${doc.uri.fsPath}`);
-    this.outputChannel.appendLine(`   Total lines: ${lineCount}`);
     this.outputChannel.show(true);
 
-    if (lineCount < 3) {
-      this.outputChannel.appendLine('ℹ️ File too short for compliance analysis.');
+    // Fetch violations from API
+    this.outputChannel.appendLine('🔄 Fetching compliance analysis...');
+
+    let violations: ComplianceViolation[];
+    try {
+      violations = await fetchComplianceErrors(doc.getText(), doc.uri.fsPath);
+    } catch (err) {
+      this.outputChannel.appendLine(`❌ API error: ${err}`);
+      vscode.window.showErrorMessage('Failed to fetch compliance analysis.');
       return;
     }
 
-    const violations = this.generateViolations(lineCount, Math.floor(Math.random() * 3) + 1);
-    const diagnostics: vscode.Diagnostic[] = [];
+    if (violations.length === 0) {
+      this.outputChannel.appendLine('✅ No compliance issues found.');
+      vscode.window.showInformationMessage('No compliance issues found.');
+      return;
+    }
 
+    const diagnostics: vscode.Diagnostic[] = [];
     this.outputChannel.appendLine(`\n🔍 Found ${violations.length} potential violation(s):\n`);
 
     for (const v of violations) {
@@ -131,29 +187,6 @@ export class CheckComplianceCommand {
       return diag;
     });
     this.diagCollection.set(doc.uri, remaining);
-  }
-
-  private generateViolations(lineCount: number, count: number): ComplianceViolation[] {
-    const violations: ComplianceViolation[] = [];
-    const usedRanges: [number, number][] = [];
-
-    for (let i = 0; i < count; i++) {
-      let startLine = 0, endLine = 0, attempts = 0;
-
-      do {
-        startLine = Math.floor(Math.random() * (lineCount - 2));
-        endLine = startLine + Math.floor(Math.random() * Math.min(8, lineCount - startLine - 1)) + 1;
-        attempts++;
-      } while (usedRanges.some(([s, e]) => startLine <= e && endLine >= s) && attempts < 20);
-
-      if (attempts >= 20) continue;
-
-      usedRanges.push([startLine, endLine]);
-      const err = COMPLIANCE_ERRORS[Math.floor(Math.random() * COMPLIANCE_ERRORS.length)];
-      violations.push({ startLine, endLine, ...err });
-    }
-
-    return violations.sort((a, b) => a.startLine - b.startLine);
   }
 
   private clearAll() {

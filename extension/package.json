@@ -5,13 +5,19 @@
   "engines": { "vscode": "^1.75.0" },
   "main": "./out/extension.js",
   "activationEvents": [
-    "onCommand:legalComplianceAssistant.openChatbot"
+    "onCommand:legalComplianceAssistant.openChatbot",
+    "onCommand:legalComplianceAssistant.checkCompliance"
+
   ],
   "contributes": {
     "commands": [
       {
         "command": "legalComplianceAssistant.openChatbot",
         "title": "💬 ️Open chatbot with Legal Compliance Assistant"
+      },
+      {
+        "command": "legalComplianceAssistant.checkCompliance",
+        "title": "👨‍⚖ Check Legal Compliance"
       }
     ]
   },

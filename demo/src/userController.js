@@ -1,4 +1,3 @@
-// Simulación de una base de datos de usuarios
 const usersDB = []; 
 
 function registerUser(req, res) {
@@ -7,15 +6,14 @@ function registerUser(req, res) {
         password, 
         email, 
         shoe_size, 
-        favorite_color, // <-- VIOLACIÓN: Dato innecesario para un e-commerce
-        social_media_handle // <-- VIOLACIÓN: Dato innecesario
+        favorite_color,
+        social_media_handle
     } = req.body;
 
-    // VIOLACIÓN: Contraseña guardada sin hashing (Texto plano o simple codificación)
     const newUser = {
         username,
         email,
-        password: password, // ¡ERROR! No hay hashing (e.g., bcrypt)
+        password: password,
         shoe_size,
         favorite_color, 
         social_media_handle

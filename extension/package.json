@@ -22,6 +22,10 @@
       {
         "command": "legalComplianceAssistant.updateLegalDocs",
         "title": "📄 Update Legal Documents"
+      },
+      {
+        "command": "legalComplianceAssistant.createReport",
+        "title": "📝 Create Compliance Report"
       }
     ]
   },

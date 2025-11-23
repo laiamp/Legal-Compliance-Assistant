@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { OpenChatbotCommand } from './commands/openChatbot';
 import { CheckComplianceCommand } from './commands/checkCompliance';
 import { UpdateLegalDocsCommand } from './commands/updateLegalDocs';
+import { CreateReportCommand } from './commands/createReport';
 
 export function activate(context: vscode.ExtensionContext) {
   const outputChannel = vscode.window.createOutputChannel('Legal Compliance Assistant');
@@ -10,7 +11,8 @@ export function activate(context: vscode.ExtensionContext) {
   const commands = [
     new OpenChatbotCommand(outputChannel),
     new CheckComplianceCommand(outputChannel),
-    new UpdateLegalDocsCommand(outputChannel)
+    new UpdateLegalDocsCommand(outputChannel),
+    new CreateReportCommand(outputChannel)
   ];
 
   for (const cmd of commands) {

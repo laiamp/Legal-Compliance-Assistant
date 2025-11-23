@@ -15,7 +15,7 @@ Helps developers avoid unintentionally violating security policies by analyzing 
 - Includes a conversational assistant for general questions and guidance.
 
 ## Core features ✨
-- VS Code extension that scans open files / changed lines and highlights potential security-policy violations.
+- VS Code extension that scans open files and highlights potential security-policy violations.
 - Policy-driven detection: upload your security policies to the RAG backend; scans & explanations are grounded in those documents.
 - Line-level explanations with links to the supporting policy snippet and confidence score.
 - General chatbot integrated with the same RAG knowledge base for policy-aware Q&A.
@@ -57,14 +57,12 @@ Notes
 - Add or update unit tests for new behavior.
 - Open a PR with a clear description and testing steps.
 
-Backend / Chatbot (overview)
+## Backend / Chatbot (overview)
 - The repo includes an example demo backend (FastAPI) that:
   - ingests policy documents,
   - builds/queries a vector index (FAISS or memory),
   - runs an LLM prompt that combines retrieved policy snippets with code context to produce diagnostics and explanations.
 - Configure your LLM provider and vector store via environment variables (e.g., OPENAI_API_KEY, VECTOR_STORE).
-- Start demo backend (example):
-  - create a virtual env, install requirements, set env vars, run `uvicorn demo.api:app --reload`.
 - Point the extension to the backend URL in settings.
 
 ## Configuration (important)
@@ -88,7 +86,7 @@ Backend / Chatbot (overview)
 - Hover the diagnostic marker to see the explanation and the policy snippet reference.
 - Use the chatbot panel to ask policy-aware questions like: "Is storing API keys in this file allowed?" — the reply will cite matching policy lines.
 
-Repository layout (high level)
+## Repository layout (high level)
 - extension/ — VS Code extension source (TypeScript)
 - demo/ — example backend (API, ingestion, RAG helpers)
 - docs/ — short guides, sample policies

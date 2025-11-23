@@ -28,30 +28,21 @@ const vscode = __importStar(require("vscode"));
 const openChatbot_1 = require("./commands/openChatbot");
 const checkCompliance_1 = require("./commands/checkCompliance");
 const updateLegalDocs_1 = require("./commands/updateLegalDocs");
-const ComplianceDiffProvider_1 = require("./commands/ComplianceDiffProvider"); // 1. Importar el Provider
+const ComplianceDiffProvider_1 = require("./commands/ComplianceDiffProvider");
 function activate(context) {
     const outputChannel = vscode.window.createOutputChannel('Legal Compliance Assistant');
-    context.subscriptions.push(outputChannel);
-    // 2. Instanciar y registrar el Proveedor de Documentos Virtuales
-    // Esto permite que VS Code entienda los archivos que empiezan con 'compliance-fix://'
+    // Register Diff Provider for virtual documents
     const diffProvider = new ComplianceDiffProvider_1.ComplianceDiffProvider();
     context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider('compliance-fix', diffProvider));
-    // 3. Instanciar los comandos
-    // Nota: CheckComplianceCommand ahora recibe 2 argumentos (channel + diffProvider)
+    // Initialize commands
     const checkComplianceCmd = new checkCompliance_1.CheckComplianceCommand(outputChannel, diffProvider);
     const openChatbotCmd = new openChatbot_1.OpenChatbotCommand(outputChannel);
     const updateLegalDocsCmd = new updateLegalDocs_1.UpdateLegalDocsCommand(outputChannel);
-    // 4. Registrar comandos principales
-    const commands = [
-        openChatbotCmd,
-        checkComplianceCmd,
-        updateLegalDocsCmd
-    ];
-    for (const cmd of commands) {
-        context.subscriptions.push(vscode.commands.registerCommand(cmd.id, () => cmd.execute()));
-    }
-    // 5. Registrar comandos auxiliares para el flujo de Diff (Fixes)
-    // Estos son llamados desde la interfaz o menús, y usan la instancia 'checkComplianceCmd'
+    // Register main commands
+    context.subscriptions.push(vscode.commands.registerCommand(openChatbotCmd.id, () => openChatbotCmd.execute()));
+    context.subscriptions.push(vscode.commands.registerCommand(checkComplianceCmd.id, () => checkComplianceCmd.execute()));
+    context.subscriptions.push(vscode.commands.registerCommand(updateLegalDocsCmd.id, () => updateLegalDocsCmd.execute()));
+    // Register diff-related commands
     context.subscriptions.push(vscode.commands.registerCommand('legalComplianceAssistant.showFixes', () => {
         checkComplianceCmd.showFixes();
     }));
@@ -61,9 +52,11 @@ function activate(context) {
             checkComplianceCmd.applyDiff(editor);
         }
     }));
-    console.log('✅ Legal Compliance Assistant activado correctamente.');
+    console.log('✅ Legal Compliance Assistant activated');
 }
 exports.activate = activate;
-function deactivate() { }
+function deactivate() {
+    console.log('Legal Compliance Assistant deactivated');
+}
 exports.deactivate = deactivate;
 //# sourceMappingURL=extension.js.map

@@ -1,4 +1,3 @@
-# main.py
 import os
 import json
 from typing import List, Dict
@@ -14,31 +13,26 @@ import logging
 
 load_dotenv()
 
-# Config
-TOGETHER_API_KEY = "tgp_v1_AlvMaIy2MTblgj22NvyE4h8ywo5iF70w1S7w3nt-VuA"
+TOGETHER_API_KEY = os.getenv("TOGETHER_API_KEY", "tgp_v1_AlvMaIy2MTblgj22NvyE4h8ywo5iF70w1S7w3nt-VuA")
 STORAGE_DIR = Path("../storage")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("analyzer")
 
-# Pydantic request model
 class CodeRequest(BaseModel):
     code: str
 
-# Router
 router = APIRouter()
 
 @router.post("/", response_model=List[Dict])
 def analyze_code(request: CodeRequest) -> List[Dict]:
-    # Ensure API key present
     if not TOGETHER_API_KEY:
-        logger.error("TOGETHER_API_KEY not set in environment")
-        raise HTTPException(status_code=500, detail="Server misconfiguration: TOGETHER_API_KEY is missing.")
+        logger.error("TOGETHER_API_KEY not set")
+        raise HTTPException(status_code=500, detail="Server misconfiguration: missing API key")
 
     try:
-        # Load vector index with legal/policy documents
         if not (STORAGE_DIR / "docstore.json").exists():
-            logger.warning("No vector index found - returning empty violations")
+            logger.warning("No vector index found")
             return []
         
         logger.info("Loading vector index...")
@@ -46,34 +40,41 @@ def analyze_code(request: CodeRequest) -> List[Dict]:
         storage_context = StorageContext.from_defaults(persist_dir=str(STORAGE_DIR))
         index = load_index_from_storage(storage_context, embed_model=embed_model)
         
-        # Initialize TogetherAI LLM
         llm = TogetherLLM(
             model="meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo",
             api_key=TOGETHER_API_KEY,
             temperature=0.0
         )
         
-        # Create custom prompt template
-        qa_prompt_str = (
-            "Context information from legal/policy documents is below.\n"
+        qa_prompt = (
+            "Context from legal/policy documents:\n"
             "---------------------\n"
             "{context_str}\n"
             "---------------------\n"
-            "You are a compliance and security analyst for code. Analyze the following code against the legal and policy context provided as well as general security breaches and vulnerabilities. \n\n"
-            "INSTRUCTIONS:\n"
-            "- Return ONLY a valid JSON object with key 'violations'.\n"
-            "- Format: {{ \"violations\": [ {{ \"start_line\": int, \"end_line\": int, \"code_snippet\": str, \"rule_id\": str, \"iso_ref\": str, \"policy_ref\": str, \"fix\": str }} ] }}\n"
-            "- Each violation must include all fields.\n"
-            "- If no violations found, return {{ \"violations\": [] }}\n"
-            "- Do not include any additional text outside the JSON object.\n\n"
-            "- INSTRUCTION FOR 'code_fix': Provide the EXACT code replacement for the identified violation. Do NOT use markdown backticks (```). Maintain the correct indentation to fit into the original file.\n\n"
-            "CODE TO ANALYZE:\n{query_str}\n\n"
-            "Response (JSON only):"
+            "You are a compliance analyst. Analyze the code below for legal and security violations.\n\n"
+            "CRITICAL INSTRUCTIONS:\n"
+            "1. Return ONLY valid JSON: {{ \"violations\": [...] }}\n"
+            "2. Each violation MUST have ALL these fields:\n"
+            "   - start_line (int): First line number of violation\n"
+            "   - end_line (int): Last line number of violation\n"
+            "   - code_snippet (str): The problematic code\n"
+            "   - rule_id (str): Short ID (e.g., 'SQL_INJECTION', 'GDPR_LEAK')\n"
+            "   - iso_ref (str): ISO standard reference (e.g., 'ISO 27001:2013 A.9.4.1')\n"
+            "   - policy_ref (str): Policy/regulation (e.g., 'GDPR Article 32')\n"
+            "   - fix (str): Human-readable fix explanation\n"
+            "   - code_fix (str): EXACT replacement code\n"
+            "3. code_fix format:\n"
+            "   - NO markdown backticks\n"
+            "   - Correct indentation to match original\n"
+            "   - Include ALL lines that replace start_line to end_line\n"
+            "4. If no violations: {{ \"violations\": [] }}\n"
+            "5. NO extra text outside JSON\n\n"
+            "CODE (with line numbers):\n{query_str}\n\n"
+            "JSON Response:"
         )
         
-        qa_prompt_tmpl = PromptTemplate(qa_prompt_str)
+        qa_prompt_tmpl = PromptTemplate(qa_prompt)
         
-        # Create query engine with custom LLM and prompt
         query_engine = index.as_query_engine(
             llm=llm,
             text_qa_template=qa_prompt_tmpl,
@@ -81,79 +82,60 @@ def analyze_code(request: CodeRequest) -> List[Dict]:
             response_mode="compact"
         )
         
-        # Number the code lines
-        numbered_code = "\n".join(f"{i+1} | {line}" for i, line in enumerate(request.code.splitlines()))
+        numbered_code = "\n".join(
+            f"{i+1} | {line}" for i, line in enumerate(request.code.splitlines())
+        )
         
-        # Query the engine
-        logger.info("Querying vector-informed LLM...")
+        logger.info("Querying LLM...")
         response = query_engine.query(numbered_code)
-        
-        # Parse JSON response
         response_text = str(response).strip()
         
-        # Try to parse as JSON
+        violations = []
         try:
             parsed = json.loads(response_text)
             violations = parsed.get("violations", [])
-            
-            # Validate and normalize violation structure to match frontend expectations
-            normalized_violations = []
-            for v in violations:
-                if isinstance(v, dict):
-                    normalized_violations.append({
-                        "error_location": {
-                            "start_line": v.get("start_line", 1),
-                            "end_line": v.get("end_line", 1)
-                        },
-                        "code_snippet": v.get("code_snippet", ""),
-                        "diagnostics": {
-                            "rule_id": v.get("rule_id", "unknown"),
-                            "compliance_iso": v.get("iso_ref", ""),
-                            "compliance_policy": v.get("policy_ref", "")
-                        },
-                        "suggested_fix": v.get("fix", ""),
-                        "code_fix": v.get("code_fix", "")
-                    })
-            
-            logger.info(f"Found {len(normalized_violations)} violation(s)")
-            return normalized_violations
         except json.JSONDecodeError:
-            # Try to extract JSON from response
             start = response_text.find('{')
             end = response_text.rfind('}') + 1
             if start != -1 and end > start:
                 try:
                     parsed = json.loads(response_text[start:end])
                     violations = parsed.get("violations", [])
-                    
-                    # Validate and normalize violation structure to match frontend expectations
-                    normalized_violations = []
-                    for v in violations:
-                        if isinstance(v, dict):
-                            normalized_violations.append({
-                                "error_location": {
-                                    "start_line": v.get("start_line", 1),
-                                    "end_line": v.get("end_line", 1)
-                                },
-                                "code_snippet": v.get("code_snippet", ""),
-                                "diagnostics": {
-                                    "rule_id": v.get("rule_id", "unknown"),
-                                    "compliance_iso": v.get("iso_ref", ""),
-                                    "compliance_policy": v.get("policy_ref", "")
-                                },
-                                "suggested_fix": v.get("fix", ""),
-                                "code_fix": v.get("code_fix", "")
-
-                            })
-                    
-                    logger.info(f"Found {len(normalized_violations)} violation(s)")
-                    return normalized_violations
                 except json.JSONDecodeError:
-                    pass
+                    logger.error(f"JSON parse error: {response_text[:500]}")
+                    return []
+            else:
+                logger.error(f"No JSON found: {response_text[:500]}")
+                return []
+        
+        normalized = []
+        for v in violations:
+            if not isinstance(v, dict):
+                continue
             
-            logger.error(f"Could not parse LLM response as JSON: {response_text[:500]}")
-            return []
+            code_fix = v.get("code_fix", "").strip()
+            if not code_fix:
+                logger.warning(f"Missing code_fix for {v.get('rule_id', 'unknown')}")
+                code_fix = f"# Manual fix required\n{v.get('code_snippet', '')}"
+            
+            normalized.append({
+                "error_location": {
+                    "start_line": v.get("start_line", 1),
+                    "end_line": v.get("end_line", 1)
+                },
+                "code_snippet": v.get("code_snippet", ""),
+                "diagnostics": {
+                    "rule_id": v.get("rule_id", "UNKNOWN"),
+                    "compliance_iso": v.get("iso_ref", ""),
+                    "compliance_policy": v.get("policy_ref", "")
+                },
+                "suggested_fix": v.get("fix", "No description"),
+                "code_fix": code_fix
+            })
+        
+        logger.info(f"Found {len(normalized)} violation(s)")
+        return normalized
             
     except Exception as e:
-        logger.exception("Error analyzing code")
+        logger.exception("Analysis error")
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")

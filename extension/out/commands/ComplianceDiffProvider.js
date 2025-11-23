@@ -25,22 +25,47 @@ var __importStar = (this && this.__importStar) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ComplianceDiffProvider = void 0;
 const vscode = __importStar(require("vscode"));
+/**
+ * Provider de contenido virtual para diff views de compliance fixes
+ */
 class ComplianceDiffProvider {
     constructor() {
-        // Evento para notificar a VS Code cuando el contenido virtual cambia
-        this.onDidChangeEmitter = new vscode.EventEmitter();
-        this.onDidChange = this.onDidChangeEmitter.event;
-        // Almacén temporal: URI (string) -> Contenido del archivo completo (string)
-        this.contentMap = new Map();
+        this.diffContents = new Map();
+        this._onDidChange = new vscode.EventEmitter();
+        this.onDidChange = this._onDidChange.event;
     }
-    // Método obligatorio: VS Code llama a esto cuando intenta leer un archivo con esquema 'compliance-fix'
-    provideTextDocumentContent(uri) {
-        return this.contentMap.get(uri.toString()) || "";
-    }
-    // Método helper para guardar la propuesta de la IA
+    /**
+     * Registra el contenido completo del archivo con el fix aplicado
+     */
     registerDiffContent(uri, content) {
-        this.contentMap.set(uri.toString(), content);
-        this.onDidChangeEmitter.fire(uri); // Avisar a VS Code que refresque
+        this.diffContents.set(uri.toString(), content);
+        this._onDidChange.fire(uri);
+    }
+    /**
+     * Limpia el contenido de un URI específico
+     */
+    clearDiffContent(uri) {
+        this.diffContents.delete(uri.toString());
+    }
+    /**
+     * Limpia todos los contenidos registrados
+     */
+    clearAll() {
+        this.diffContents.clear();
+    }
+    /**
+     * Provee el contenido para el documento virtual (requerido por VS Code)
+     */
+    provideTextDocumentContent(uri) {
+        const content = this.diffContents.get(uri.toString());
+        if (!content) {
+            return '// Error: No se pudo cargar el contenido del fix';
+        }
+        return content;
+    }
+    dispose() {
+        this.diffContents.clear();
+        this._onDidChange.dispose();
     }
 }
 exports.ComplianceDiffProvider = ComplianceDiffProvider;

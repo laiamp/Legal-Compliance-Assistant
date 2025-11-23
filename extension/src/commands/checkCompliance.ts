@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { ComplianceDiffProvider } from './ComplianceDiffProvider'; // Asegúrate de importar el archivo creado arriba
+import { ComplianceDiffProvider } from './ComplianceDiffProvider';
 
 interface ApiViolation {
   error_location: { start_line: number; end_line: number };
@@ -28,12 +28,7 @@ async function fetchComplianceErrors(fileContent: string): Promise<ComplianceVio
   const response = await fetch('http://localhost:8000/analyze_code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code: fileContent
-      // Nota: Quitamos 'include_code_fix' del body porque tu main.py actual
-      // no lo tiene en el modelo Pydantic, aunque el prompt sí lo pide.
-      // Esto evita errores 422 si FastAPI es estricto.
-    }),
+    body: JSON.stringify({ code: fileContent }),
   });
 
   if (!response.ok) {
@@ -57,15 +52,14 @@ export class CheckComplianceCommand {
   private diagCollection = vscode.languages.createDiagnosticCollection('legalCompliance');
   private activeViolations: ActiveViolation[] = [];
   private changeListener: vscode.Disposable | null = null;
-
-  // Inyectamos el provider para poder registrar los diffs
   private diffProvider: ComplianceDiffProvider;
+  private currentDiffUri: vscode.Uri | null = null; // NUEVO: Track current diff
 
   constructor(
-      private outputChannel: vscode.OutputChannel,
-      diffProvider: ComplianceDiffProvider 
+    private outputChannel: vscode.OutputChannel,
+    diffProvider: ComplianceDiffProvider 
   ) {
-      this.diffProvider = diffProvider;
+    this.diffProvider = diffProvider;
   }
 
   async execute() {
@@ -117,6 +111,7 @@ export class CheckComplianceCommand {
         vscode.DiagnosticSeverity.Error
       );
       diagnostic.source = 'Legal Compliance';
+      diagnostic.code = v.code; // AÑADIDO: Para code actions
       diagnostics.push(diagnostic);
 
       const headerDecoration = vscode.window.createTextEditorDecorationType({
@@ -151,7 +146,22 @@ export class CheckComplianceCommand {
     });
 
     this.outputChannel.appendLine(`✅ Compliance check complete. ${violations.length} issue(s) found.`);
-    vscode.window.showWarningMessage(`${violations.length} compliance issue(s) found.`);
+    
+    // MEJORADO: Mostrar botón de acción si hay fixes
+    const fixableCount = violations.filter(v => v.fixCode).length;
+    if (fixableCount > 0) {
+      const action = await vscode.window.showWarningMessage(
+        `${violations.length} compliance issue(s) found. ${fixableCount} have automated fixes.`,
+        'Review Fixes',
+        'Dismiss'
+      );
+      
+      if (action === 'Review Fixes') {
+        await this.showFixes();
+      }
+    } else {
+      vscode.window.showWarningMessage(`${violations.length} compliance issue(s) found.`);
+    }
   }
 
   // --- LÓGICA DEL DIFF VIEW ---
@@ -168,7 +178,7 @@ export class CheckComplianceCommand {
 
     const pick = await vscode.window.showQuickPick(
       candidates.map(av => ({
-        label: `$(diff) Revisar Fix [${av.violation.code}]`,
+        label: `$(bug) ${av.violation.code}`, // MEJORADO: Mejor icono
         description: `Líneas ${av.violation.startLine + 1}–${av.violation.endLine + 1}`,
         detail: av.violation.fix,
         av
@@ -178,7 +188,6 @@ export class CheckComplianceCommand {
 
     if (!pick) return;
     
-    // En lugar de aplicar directamente, abrimos el DIFF
     await this.openDiffView(editor, pick.av);
   }
 
@@ -192,77 +201,126 @@ export class CheckComplianceCommand {
     // 1. Calcular Offsets para cortar y pegar con precisión
     const startOffset = doc.offsetAt(new vscode.Position(v.startLine, 0));
     
-    // Calculamos el final: endLine + 1 para incluir toda la línea y su salto de línea
     let endOffset: number;
     if (v.endLine + 1 >= doc.lineCount) {
-        endOffset = doc.getText().length; // Si es la última línea
+      endOffset = originalText.length;
     } else {
-        endOffset = doc.offsetAt(new vscode.Position(v.endLine + 1, 0));
+      endOffset = doc.offsetAt(new vscode.Position(v.endLine + 1, 0));
     }
 
     const contentBefore = originalText.substring(0, startOffset);
     const contentAfter = originalText.substring(endOffset);
 
     // Aseguramos que el fix tenga un salto de línea al final si no estamos al final del archivo
-    let cleanFix = v.fixCode;
-    if (!cleanFix.endsWith('\n') && contentAfter.length > 0) {
-        cleanFix += '\n';
+    let cleanFix = v.fixCode.trim(); // MEJORADO: trim primero
+    if (contentAfter.length > 0 && !cleanFix.endsWith('\n')) {
+      cleanFix += '\n';
     }
 
-    // 2. Construir el archivo virtual completo (Como quedaría si aplicas el fix)
+    // 2. Construir el archivo virtual completo
     const fullVirtualContent = contentBefore + cleanFix + contentAfter;
 
-    // 3. Crear URI Virtual
+    // 3. Crear URI Virtual (MEJORADO: URI más único con timestamp)
     const originalUri = doc.uri;
     const virtualUri = originalUri.with({
-        scheme: 'compliance-fix', // Esto activa el ComplianceDiffProvider
-        path: `FIX_${v.code}_${originalUri.path}`, // Nombre visual de la pestaña derecha
-        query: JSON.stringify({ 
-            originalUri: originalUri.toString(), 
-            violationCode: v.code 
-        })
+      scheme: 'compliance-fix',
+      path: originalUri.path, // SIMPLIFICADO: Usar path original
+      fragment: `fix-${v.code}-${Date.now()}` // MEJORADO: Fragment único
     });
 
     // 4. Registrar contenido en el Provider
     this.diffProvider.registerDiffContent(virtualUri, fullVirtualContent);
+    this.currentDiffUri = virtualUri; // NUEVO: Guardar referencia
 
     // 5. Abrir VS Code Diff View
     await vscode.commands.executeCommand(
-        'vscode.diff',
-        originalUri,     // IZQUIERDA: Archivo actual
-        virtualUri,      // DERECHA: Propuesta de la IA
-        `Revisión: ${v.code} (Original ↔ IA)` // Título de la pestaña
+      'vscode.diff',
+      originalUri,
+      virtualUri,
+      `Compliance Fix: ${v.code} (Current ↔ Proposed)` // MEJORADO: Título en inglés
     );
     
-    vscode.window.showInformationMessage('Revisa los cambios. Usa el comando "Apply Compliance Fix" para confirmar.');
+    // MEJORADO: Notificación con botones de acción
+    const action = await vscode.window.showInformationMessage(
+      `Review the proposed fix for ${v.code}`,
+      { modal: false }, // No-modal para no bloquear
+      'Apply Fix',
+      'Cancel'
+    );
+
+    if (action === 'Apply Fix') {
+      await this.applyFixFromDiff(originalUri, fullVirtualContent, v.code);
+    } else if (action === 'Cancel') {
+      // Limpiar y cerrar
+      this.diffProvider.clearDiffContent(virtualUri);
+      this.currentDiffUri = null;
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    }
   }
 
-  // Este método será llamado por el comando "Apply" cuando el usuario acepte el diff
-  public async applyDiff(activeEditor: vscode.TextEditor) {
-      // Verificamos que estamos en la vista de diff de nuestra extensión
-      if (activeEditor.document.uri.scheme !== 'compliance-fix') return;
+  // NUEVO: Método auxiliar para aplicar fix
+  private async applyFixFromDiff(originalUri: vscode.Uri, newContent: string, violationCode: string) {
+    try {
+      const doc = await vscode.workspace.openTextDocument(originalUri);
+      const fullRange = new vscode.Range(
+        0, 
+        0, 
+        doc.lineCount - 1, 
+        doc.lineAt(doc.lineCount - 1).text.length
+      );
 
-      try {
-          const query = JSON.parse(activeEditor.document.uri.query);
-          const originalUri = vscode.Uri.parse(query.originalUri);
-          const newContent = activeEditor.document.getText(); // El contenido de la derecha (verde)
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(originalUri, fullRange, newContent);
 
-          const edit = new vscode.WorkspaceEdit();
-          
-          // Reemplazo total del archivo original con el contenido fusionado
-          edit.replace(originalUri, new vscode.Range(0, 0, 999999, 0), newContent);
-
-          const success = await vscode.workspace.applyEdit(edit);
-          
-          if (success) {
-             await vscode.commands.executeCommand('workbench.action.closeActiveEditor'); // Cerrar diff
-             vscode.window.showInformationMessage(`✅ Fix aplicado para ${query.violationCode}`);
-             // Opcional: Re-ejecutar el chequeo para limpiar los errores visuales
-             // this.execute(); 
-          }
-      } catch (e) {
-          vscode.window.showErrorMessage("Error aplicando el fix: " + e);
+      const success = await vscode.workspace.applyEdit(edit);
+      
+      if (success) {
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        
+        // Limpiar diff provider
+        if (this.currentDiffUri) {
+          this.diffProvider.clearDiffContent(this.currentDiffUri);
+          this.currentDiffUri = null;
+        }
+        
+        vscode.window.showInformationMessage(`✅ Fix aplicado para ${violationCode}`);
+        
+        // Opcional: Re-ejecutar análisis
+        // await this.execute();
+      } else {
+        vscode.window.showErrorMessage('Failed to apply fix.');
       }
+    } catch (e) {
+      vscode.window.showErrorMessage(`Error aplicando el fix: ${e}`);
+    }
+  }
+
+  // Método público para comando "Apply" desde diff view
+  public async applyDiff(activeEditor: vscode.TextEditor) {
+    if (activeEditor.document.uri.scheme !== 'compliance-fix') {
+      vscode.window.showWarningMessage('This command only works in compliance diff views.');
+      return;
+    }
+
+    try {
+      const virtualUri = activeEditor.document.uri;
+      
+      // MEJORADO: Extraer originalUri del path en lugar del query
+      const originalUri = virtualUri.with({ 
+        scheme: 'file',
+        fragment: '' // Remover fragment
+      });
+      
+      const newContent = activeEditor.document.getText();
+      
+      // Extraer código de violación del fragment
+      const match = virtualUri.fragment.match(/fix-(.+?)-\d+/);
+      const violationCode = match ? match[1] : 'unknown';
+
+      await this.applyFixFromDiff(originalUri, newContent, violationCode);
+    } catch (e) {
+      vscode.window.showErrorMessage(`Error aplicando el fix: ${e}`);
+    }
   }
 
   private removeViolation(av: ActiveViolation, doc: vscode.TextDocument) {
@@ -270,7 +328,6 @@ export class CheckComplianceCommand {
     av.rangeDecoration.dispose();
     this.activeViolations = this.activeViolations.filter(v => v !== av);
     
-    // Reconstruir diagnósticos restantes
     const remaining = this.activeViolations.map(av2 => {
       const v = av2.violation;
       const endLine = Math.min(v.endLine, doc.lineCount - 1);
@@ -280,6 +337,7 @@ export class CheckComplianceCommand {
         vscode.DiagnosticSeverity.Error
       );
       d.source = 'Legal Compliance';
+      d.code = v.code; // AÑADIDO
       return d;
     });
     this.diagCollection.set(doc.uri, remaining);
@@ -294,6 +352,12 @@ export class CheckComplianceCommand {
     this.activeViolations = [];
     this.changeListener?.dispose();
     this.changeListener = null;
+    
+    // NUEVO: Limpiar diff actual
+    if (this.currentDiffUri) {
+      this.diffProvider.clearDiffContent(this.currentDiffUri);
+      this.currentDiffUri = null;
+    }
   }
 
   dispose() {

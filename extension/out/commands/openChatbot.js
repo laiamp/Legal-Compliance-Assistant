@@ -27,10 +27,8 @@ exports.OpenChatbotCommand = void 0;
 const vscode = __importStar(require("vscode"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
-// ========================================
-// CONFIGURATION
-// ========================================
 const config = {
+    // geminiApiKey: process.env.GEMINI_API_KEY || "",
     geminiApiKey: "AIzaSyB3LKkwfKjkZnLSAb970SpaG1QfwDVyMVU",
     geminiModel: "gemini-2.5-flash",
     // Document files to load (in same directory as this file)

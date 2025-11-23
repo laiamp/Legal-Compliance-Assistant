@@ -3,6 +3,7 @@ from .endpoints import analyze_code, ingest
 
 api_router = APIRouter()
 
+
 @api_router.get("/")
 async def root():
     """Root endpoint that provides API information."""
@@ -17,5 +18,13 @@ async def root():
 
     return api_info
 
-api_router.include_router(analyze_code.router, prefix="/analyze_code", tags=["analyze_code"], include_in_schema=True)
-api_router.include_router(ingest.router, prefix="/ingest", tags=["ingest"], include_in_schema=True)
+
+api_router.include_router(
+    analyze_code.router,
+    prefix="/analyze_code",
+    tags=["analyze_code"],
+    include_in_schema=True,
+)
+api_router.include_router(
+    ingest.router, prefix="/ingest", tags=["ingest"], include_in_schema=True
+)

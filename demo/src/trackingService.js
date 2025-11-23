@@ -1,5 +1,3 @@
-// trackingService.js
-
 // Simula la base de datos de preferencias de usuario
 const userPreferences = {};
 

@@ -1,4 +1,3 @@
-// orderController.js
 const { PAYMENT_GATEWAY_API_KEY } = require('./config'); // La clave hardcodeada
 
 async function processPayment(req, res) {

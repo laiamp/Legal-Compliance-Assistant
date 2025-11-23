@@ -66,6 +66,7 @@ def analyze_code(request: CodeRequest) -> List[Dict]:
             "- Each violation must include all fields.\n"
             "- If no violations found, return {{ \"violations\": [] }}\n"
             "- Do not include any additional text outside the JSON object.\n\n"
+            "- INSTRUCTION FOR 'code_fix': Provide the EXACT code replacement for the identified violation. Do NOT use markdown backticks (```). Maintain the correct indentation to fit into the original file.\n\n"
             "CODE TO ANALYZE:\n{query_str}\n\n"
             "Response (JSON only):"
         )
@@ -110,7 +111,8 @@ def analyze_code(request: CodeRequest) -> List[Dict]:
                             "compliance_iso": v.get("iso_ref", ""),
                             "compliance_policy": v.get("policy_ref", "")
                         },
-                        "suggested_fix": v.get("fix", "")
+                        "suggested_fix": v.get("fix", ""),
+                        "code_fix": v.get("code_fix", "")
                     })
             
             logger.info(f"Found {len(normalized_violations)} violation(s)")
@@ -139,7 +141,9 @@ def analyze_code(request: CodeRequest) -> List[Dict]:
                                     "compliance_iso": v.get("iso_ref", ""),
                                     "compliance_policy": v.get("policy_ref", "")
                                 },
-                                "suggested_fix": v.get("fix", "")
+                                "suggested_fix": v.get("fix", ""),
+                                "code_fix": v.get("code_fix", "")
+
                             })
                     
                     logger.info(f"Found {len(normalized_violations)} violation(s)")
